@@ -1,0 +1,49 @@
+{
+  "name": "@cocreate/smtp",
+  "displayName": "CoCreate SMTP",
+  "version": "1.0.0",
+  "description": "Native, headless SMTP transport and structured email messages for CoCreate servers.",
+  "keywords": [
+    "javascript",
+    "nodejs",
+    "smtp",
+    "email",
+    "mime",
+    "networking",
+    "declarative",
+    "cocreatejs"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CoCreateJS/smtp.git"
+  },
+  "author": "CoCreate LLC",
+  "license": "AGPL-3.0",
+  "bugs": {
+    "url": "https://github.com/CoCreateJS/smtp/issues"
+  },
+  "homepage": "https://CoCreateJS.com/docs/smtp",
+  "type": "module",
+  "scripts": {
+    "build": "NODE_ENV=production webpack --config webpack.config.js",
+    "test": "node --test test/*.test.js"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "devDependencies": {
+    "webpack": "^5.101.3",
+    "webpack-cli": "^6.0.1"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/integration.md"
+  ]
+}
