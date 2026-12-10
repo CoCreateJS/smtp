@@ -1,3 +1,10 @@
+## [1.0.1](https://github.com/CoCreateJS/smtp/compare/v1.0.0...v1.0.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **workflow:** ensure proper output formatting in automated workflow ([bc7645d](https://github.com/CoCreateJS/smtp/commit/bc7645dc27eee103f41de9637efc8a1ca8309aee))
+
 # 1.0.0 (2026-12-10)
 
 
