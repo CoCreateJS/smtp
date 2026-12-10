@@ -2,6 +2,7 @@ import { authenticate } from '../core/policy.js';
 import { TLSSocket } from 'node:tls';
 import { parseMessage } from '../core/message.js';
 import { parseMime } from '../core/mime.js';
+import { normalizeEmail } from '../core/email.js';
 
 // Deliberately limited ASCII mailbox subset; full RFC path grammar is pending.
 const mailbox = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/;
@@ -30,7 +31,7 @@ export function session(socket, { hostname, authorizeRecipient, accept, utils, m
                 const raw = Buffer.concat(chunks, size), envelope = { from, to }, context = { organizationId, remoteAddress, encrypted, helo };
                 reset();
                 let object;
-                try { object = parseMessage(raw, { envelope }); object.mime = parseMime(object, { utils }); }
+                try { object = parseMessage(raw, { envelope }); object.mime = parseMime(object, { utils }); object = normalizeEmail(object, { utils }); }
                 catch { return reply('554 Invalid message format'); }
                 try { if (authentication) object.authentication = await bounded(() => authenticate(raw, object, context, authentication)); if (await bounded(() => accept(object, context)) !== true) return reply('451 Message not accepted'); }
                 catch { return reply('451 Message not accepted'); }

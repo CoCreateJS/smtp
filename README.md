@@ -30,30 +30,34 @@ CoCreate Utils codecs are bound internally. CoCreate TCP owns listener lifecycle
 
 Defaults: 10 MiB message limit, 100 recipients, 300000 ms timeout. STARTTLS uses the supplied `secureContext` or CoCreate TLS `SNICallback`; `requireTLS` is optional. Proxy forwarding is disabled to preserve direct peer identity. Optional `authentication: { dkim: true, spf: true, dmarc: true, organizationalDomain }` enables authentication projections. Organizational domain discovery is supplied by a trusted provider. Authentication is not automatic policy enforcement.
 
-### Message representation
+### Unified email object
 
-Ordered `headers` entries contain `name` and `value`; `body` and `raw` contain base64 bytes. `envelope: {from, to}` is independent of headers; null sender is supported. Inbound acceptance includes a MIME projection. `messageId`, `inReplyTo` and `references` are conservative projections of modern message identifiers, not uniqueness or authorization guarantees. Original headers and raw bytes are preserved. Outbound serialization uses headers and body, not stale raw bytes or derived fields.
+`server.smtp.parse(raw)` and the inbound acceptance callback expose the same editable email fields used by `server.smtp.send(email)`: `messageId`, `inReplyTo`, `references`, `from`, `sender`, `to`, `cc`, `bcc`, `replyTo`, `subject`, `date`, `text`, `html`, and `attachments`. Address fields are ordered arrays of `{name?, address}` objects; `from` is an array because RFC 5322 permits multiple author mailboxes. Groups use `{name, addresses:[{name?,address}]}`. Text/date/subject fields are strings or `null`; absent inbound fields are not invented.
+
+Incoming objects also retain `envelope`, ordered `headers`, `raw`, base64 `body`, parsed nested `mime`, and optional `authentication`. Those are protocol metadata. The simplified fields are authoritative when composing: singleton and MIME headers are rebuilt from editable fields, extension headers remain in their original order, obsolete raw bytes and MIME projections are never retransmitted, and BCC is used only to derive the delivery envelope. Editing content regenerates MIME boundaries and transfer encodings. New messages get a Message-ID and Date; the returned `response.message` contains the actual values and serialized wire metadata, ready for storage.
 
 ### Outbound
 
 ```js
 const result = await server.smtp.send({
-    envelope: { from: 'sender@example.org', to: ['recipient@example.net'] },
-    headers: [{ name: 'from', value: 'sender@example.org' },
-              { name: 'to', value: 'recipient@example.net' },
-              { name: 'subject', value: 'Example' }],
-    body: Buffer.from('Hello\r\n').toString('base64')
+    from: [{ name: 'Sender', address: 'sender@example.org' }],
+    to: [{ name: 'Recipient', address: 'recipient@example.net' }],
+    subject: 'Example', text: 'Hello'
 }, {
     hostname: 'mail.example.org',
     authorization: { organizationId, host, userId }
 });
 ```
 
+CC and BCC use the same address format. BCC recipients are envelope-only and are never emitted in the message headers. Set `envelope: {from, to}` only for an authorized explicit SMTP override; `from: null` represents a null reverse path. HTML plus text produces `multipart/alternative`; inline attachments produce `multipart/related`; other attachments wrap the body using `multipart/mixed`. Attachment data is canonical base64 and may include `filename`, `contentType`, `contentDisposition`, and `contentId`.
+
+To receive and store, configure inbound `persistence` as described above. Store the callback object directly. After retrieval, edit any simplified fields and pass that same object to `server.smtp.send()`; `response.message` contains the generated identity/date and wire representation. Replies set `inReplyTo` and the ordered `references` list explicitly. SMTP does not infer a thread. Original headers/raw/MIME/authentication remain inspectable, but raw retransmission is not an implicit send mode.
+
 `server.smtp.send()` requires a trusted authorization scope and `server.authorize.request()` approval for `api: "smtp"`, `execute: "smtp.send"`, envelope identities, recipient addresses and signing domain. Direct MX delivery returns `{recipients: [...]}` with per-recipient status `delivered`, `failed`, `deferred` or `unknown`. SMTP resolves MX hosts, rejects private and special-use destination addresses, and pins each connection to a checked public address. An injected connector is a trusted host/test boundary and owns its destination policy. Delivered means remote SMTP acceptance, not inbox delivery. Unknown means ambiguous completion and must not be blindly retried. Authenticated STARTTLS is required by default; explicit `allowPlaintext` permits delivery only when STARTTLS is not advertised. No downgrade after TLS failure. Optional `dkim: {domain, selector, algorithm, sign}` delegates signing to a trusted provider. `sign({algorithm, domain, selector, data})` returns a Buffer; RSA signs canonicalized bytes with SHA-256, Ed25519 signs the supplied SHA-256 digest. CoCreate KMS does not yet expose managed RSA/Ed25519 DKIM signing; key authorization and DNS publication remain provider responsibilities.
 
 ## Scope and limitations
 
-Supports ASCII dot-atom mailboxes, 7-bit CRLF message transport, MIME decoding, STARTTLS, bounded transactions and partial SPF/DKIM/DMARC evaluation. Encode Unicode and binary content with MIME before sending. No full MIME generator, SMTPUTF8, submission/AUTH, mailbox UI, persistent outbound queue, automatic application retries, DANE or MTA-STS. Authentication grammar is not fully conformant. Timeouts do not cancel underlying callbacks; ambiguous acceptance can cause duplicate delivery. Application logic, threading, scheduling and storage policy remain outside SMTP.
+Supports ASCII dot-atom mailbox transport, RFC 2047 encoded display names/subjects, UTF-8 text bodies, base64 MIME construction and decoding, nested inbound MIME parsing, STARTTLS and bounded transactions. SMTPUTF8 mailbox transport, outbound quoted-printable selection, arbitrary caller-specified nested MIME trees, full RFC 5322 obsolete syntax, SMTP submission/AUTH, DANE and MTA-STS remain unsupported. Incoming parsing preserves the ordered raw headers and bytes so unsupported syntax is not silently erased. Authentication grammar is a bounded implementation, not full SPF/DKIM/DMARC conformance. Timeouts do not cancel underlying callbacks; ambiguous acceptance can cause duplicate delivery. Application logic, threading, scheduling and storage policy remain outside SMTP.
 
 ## Development
 

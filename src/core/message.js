@@ -68,8 +68,15 @@ export function serializeMessage({ headers, body }) {
     const lines = [];
     for (const { name, value } of headers) {
         if (typeof name !== 'string' || !fieldName.test(name) || typeof value !== 'string' || invalidValue.test(value) || /[^\x00-\xff]/.test(value)) throw new Error('Invalid header field.');
-        const line = `${name}: ${value}`;
+        let line = `${name}: ${value}`;
         if (line.length > 998) throw new Error('Header line exceeds 998 bytes.');
+        while (line.length > 78) {
+            let split = line.lastIndexOf(' ', 78);
+            if (split <= line.indexOf(':') + 1) split = line.indexOf(' ', 78);
+            if (split < 0 || split > 998) break;
+            lines.push(line.slice(0, split));
+            line = ` ${line.slice(split + 1)}`;
+        }
         lines.push(line);
     }
     if (body?.encoding !== 'base64' || typeof body.data !== 'string') throw new TypeError('Body must be base64.');

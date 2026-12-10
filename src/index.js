@@ -1,5 +1,6 @@
 import { parse, createServer } from './inbound/index.js';
 import { send } from './outbound/index.js';
+import { emailToMessage } from './core/email.js';
 import { encodeContent, decodeContent } from '@cocreate/utils';
 
 const utils = { encodeContent, decodeContent };
@@ -19,19 +20,23 @@ async function init(server) {
     if (!server || typeof server !== 'object') throw new TypeError('SMTP.init requires a server instance.');
     if (server.smtp) throw new Error('SMTP is already initialized.');
     const api = {
-        parse,
+        parse: (raw, options = {}) => parse(raw, {...options, utils}),
         async send(message, options = {}) {
+            const prepared = message?.headers && message?.body ? {message, wire: null} : message && (message.from || message.to || message.subject || message.text || message.html || message.attachments) ? emailToMessage(message, {utils}) : {message, wire:null};
+            const outgoing = prepared.message;
             const trusted = options.authorization;
-            const recipients = message?.envelope?.to;
+            const recipients = outgoing?.envelope?.to ?? [];
             const request = {
                 ...trusted,
                 api: 'smtp', execute: 'smtp.send',
-                from: message?.envelope?.from ?? null,
+                from: outgoing?.envelope?.from ?? null,
                 recipients: Array.isArray(recipients) ? [...recipients] : [],
                 signingDomain: options.dkim?.domain ?? null
             };
             await authorize(server, request);
-            return send(message, options);
+            const result = await send(outgoing, {...options, ...(prepared.wire ? {serialized: prepared.wire} : {})});
+            if (prepared.email) result.message = prepared.email;
+            return result;
         },
         createServer: options => createServer(server, options)
     };

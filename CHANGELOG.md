@@ -9,6 +9,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Add a shared unified email object for inbound parsing, durable acceptance, editing, and outbound composition.
+- Generate missing outbound Message-ID and Date; return finalized identity and wire metadata to callers.
+- Build text, HTML alternative, related inline-resource, and mixed attachment MIME structures; omit BCC from serialized headers.
+- Preserve protocol headers, raw bytes, envelope, MIME and authentication as metadata while making edited standard fields authoritative.
+- Add regression coverage for unified projection, precedence, BCC privacy, and MIME composition.
+
 ## Unreleased — development checkpoint V1
 
 - Establish ESM package, CoCreate-style metadata, build configuration and release workflow.

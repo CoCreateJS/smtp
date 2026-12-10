@@ -134,13 +134,13 @@ async function deliver(host, recipients, envelope, wire, options) {
 }
 
 // Direct MTA delivery with authenticated STARTTLS by default.
-export async function send(message, {hostname, allowPlaintext = false, ca, dkim, resolver = dns, connect, port = 25, timeout = 30000, transactionTimeout = 300000, maxBytes = 10*1024*1024} = {}) {
+export async function send(message, {hostname, allowPlaintext = false, ca, dkim, resolver = dns, connect, port = 25, timeout = 30000, transactionTimeout = 300000, maxBytes = 10*1024*1024, serialized} = {}) {
     const envelope = normalizeEnvelope(message?.envelope);
     if (!domainPattern.test(hostname ?? '') || !Number.isSafeInteger(timeout) || timeout <= 0 || !Number.isSafeInteger(transactionTimeout) || transactionTimeout <= 0 || transactionTimeout > 2147483647 || timeout > 2147483647 || !Number.isSafeInteger(maxBytes) || maxBytes <= 0 || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid outbound configuration');
     if (envelope.from !== null) domain(envelope.from);
     const groups = new Map();
     for (const recipient of new Set(envelope.to)) { const host = domain(recipient); if (!groups.has(host)) groups.set(host,[]); groups.get(host).push(recipient); }
-    let raw = serializeMessage(message);
+    let raw = serialized ?? serializeMessage(message);
     if (raw.length > maxBytes) throw new Error('Message exceeds size limit');
     if (dkim) raw = await bounded(signDkim(raw,dkim),timeout);
     if (raw.length > maxBytes || raw.some(byte => byte > 127 || byte === 0)) throw new Error('Only bounded 7-bit SMTP messages supported');
@@ -176,5 +176,5 @@ export async function send(message, {hostname, allowPlaintext = false, ca, dkim,
             if (!remaining.length) break;
         }
     }
-    return {recipients:results};
+    return {recipients:results, message};
 }

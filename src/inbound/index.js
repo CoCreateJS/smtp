@@ -1,9 +1,13 @@
 import { createStorage } from './storage.js';
 import { parseMessage } from '../core/message.js';
+import { normalizeEmail } from '../core/email.js';
+import { parseMime } from '../core/mime.js';
 
 // Internal parsing entry point; not an SMTP listener or durable acceptance API.
 export function parse(raw, options) {
-    return parseMessage(raw, options);
+    const parsed = parseMessage(raw, options);
+    if (options?.utils) parsed.mime = parseMime(parsed, {utils: options.utils});
+    return normalizeEmail(parsed, {utils: options?.utils});
 }
 
 import { session } from './session.js';

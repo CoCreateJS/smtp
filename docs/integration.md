@@ -6,6 +6,12 @@ The local runtime check registered SMTP on a loopback ephemeral port using actua
 
 Assume the established CoCreate primitives and required contracts exist; validate them in the actual runtime rather than duplicating them here.
 
+## Unified email contract
+
+Inbound acceptance receives a directly storable unified object. Its standard fields (`from`, recipient arrays, `subject`, `date`, `text`, `html`, `attachments`, and message relationships) are also the inputs to `server.smtp.send()`. Preserve the entire object when storing so ordered extension headers, original bytes, nested MIME data, envelope, and authentication projections remain available. When sending an edited object, the standard fields win: generated headers/body replace stale header/body/raw/MIME state, extension headers survive, and BCC remains envelope-only. The send result's `message` is the finalized object with generated identity and date. Use `envelope` only when a separately authorized SMTP path is required.
+
+Mailbox arrays and group entries follow RFC 5322 address-list concepts. Multiple From mailboxes are retained; RFC 6854 requires Sender when From identifies multiple authors, so callers should supply it. RFC 2046 alternative ordering places plain text before HTML. Inline resources use multipart/related semantics (RFC 2387), while regular attachments use multipart/mixed. The current composer emits base64 content and RFC 2047 encoded words; SMTPUTF8 mailbox transport and arbitrary custom MIME tree construction are not implemented.
+
 - Register SMTP after TCP, TLS, DB and Utils initialization; let TCP own listen/close. Verify shutdown and abrupt STARTTLS disconnect on target Node (a prior Node 22 test crashed during abrupt teardown).
 - Supply trusted recipient policy and request-specific DB durability confirmation. Verify restart recovery and ambiguous acceptance; never return 250 on memory-only success.
 - Bind authorized KMS signing provider to domain/selector and organization. Publish DNS keys; supply trusted DMARC organizational domain discovery.
