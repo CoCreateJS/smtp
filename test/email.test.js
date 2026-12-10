@@ -50,7 +50,7 @@ test('quoted-printable attachment bytes round trip through MIME parsing',()=>{
     const original=Buffer.from('résumé = yes');
     const {message}=emailToMessage({from:{address:'a@example.org'},to:[{address:'b@example.net'}],text:'body',attachments:[{filename:'note.txt',contentType:'text/plain',contentDisposition:'attachment',encoding:'quoted-printable',data:original.toString('base64')}]},{utils});
     const mime=parseMime(message,{utils});
-    const attachment=mime.parts[0];
+    const attachment=mime.parts[1];
     assert.equal(attachment.transferEncoding,'quoted-printable');
     assert.equal(Buffer.from(attachment.content.data,'base64').toString(),original.toString());
 });
