@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import smtp from '../src/index.js';
 import { utils } from './mocks/utils.js';
 import { createServer } from '../src/inbound/index.js';
+import tcpModule from '../../tcp/src/index.js';
 
 async function fixture(t, overrides = {}) {
     const messages = [];
@@ -40,6 +41,31 @@ test('oversize message rejected and session resets', {timeout:5000}, async t => 
     const f=await fixture(t,{maxBytes:20}); await envelope(f); assert.equal(await f.command('Subject: x\r\n\r\n12345678901234567890\r\n.'),552); assert.equal(f.messages.length,0); assert.equal(await f.command('MAIL FROM:<>'),250);
 });
 test('registration fails closed without integration dependencies', async()=>{const api=await smtp.init({}); assert.throws(()=>api.createServer({}),/TCP/);});
+test('disabled SMTP does not require the injected TCP capability',async()=>{
+    const api=await smtp.init({config:{get:()=>({enabled:false})}});
+    assert.equal(api.listener,undefined);
+});
+test('enabled SMTP reports a missing injected TCP capability clearly',async()=>{
+    await assert.rejects(smtp.init({config:{get:()=>({enabled:true})}}),/CoCreate TCP required/);
+});
+test('actual CoCreate TCP registers SMTP through its public server.tcp interface',async()=>{
+    const config={get(name){return name==='tcp'?{enabled:false}:undefined;}};
+    const server={config,shutdownHandlers:new Set()};
+    server.tcp=await tcpModule.init(server);
+    const listener=createServer(server,{port:0,hostname:'mail.example.org',utils,authorizeRecipient:()=>true,accept:()=>true});
+    assert.equal(server.tcp[0],listener);
+    assert.equal(server.tcp.handlers.has(0),true);
+    assert.equal(typeof server.tcp.handlers.get(0).onConnection,'function');
+});
+test('alternative compatible TCP implementation is accepted by interface alone',()=>{
+    let registration;
+    const alternative={createServer(...args){registration=args;return net.createServer(args[2]);}};
+    const listener=createServer({tcp:alternative},{port:0,hostname:'mail.example.org',utils,authorizeRecipient:()=>true,accept:()=>true});
+    assert.equal(registration[0],0);
+    assert.equal(registration[1],false);
+    assert.equal(registration[3].proxy,false);
+    assert.equal(listener instanceof net.Server,true);
+});
 test('recipient policy binds to the resolved organization through CoCreate Authorize', {timeout:5000}, async t=>{
     const requests=[];
     const server={db:{getOrganization:async({host})=>({uuid:host==='example.org'?'org-1':null})},authorize:{async request(input){requests.push(input);return {...input,authorize:input.recipient==='a@example.org'};}},tcp:{createServer(_port,_secure,handler,options){assert.equal(options.proxy,false);return net.createServer(handler);}}};

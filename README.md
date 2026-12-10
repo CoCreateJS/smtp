@@ -12,7 +12,7 @@ const message = server.smtp.parse(Buffer.from('Subject: Example\r\n\r\nHello'));
 
 `init` registers `server.smtp` with `parse`, `createServer` and `send`. It does not start a listener automatically.
 
-CoCreate Server initializes SMTP after TCP and TLS on worker processes. Configure `smtp.enabled: true` to register the inbound port before `server.init()` starts edge listeners. Cluster then starts, drains, restores and closes the listener through the shared TCP registry. SMTP does not close that shared listener itself. The module requires `@cocreate/tcp` and `@cocreate/utils`; it has no third-party production JavaScript dependencies.
+CoCreate Server initializes SMTP after TCP and TLS on worker processes. Configure `smtp.enabled: true` to register the inbound port before `server.init()` starts edge listeners. SMTP registers listeners exclusively through the injected `server.tcp` interface; Cluster starts, drains, restores and closes the listener through the shared TCP registry. SMTP does not create, initialize, or close a TCP implementation itself. The module depends on `@cocreate/utils`; TCP, TLS, DB, KMS, DNS and Authorize are consumed through the server object where their interfaces apply. It has no third-party production JavaScript dependencies.
 
 ### Inbound
 
