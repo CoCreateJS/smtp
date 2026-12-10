@@ -1,11 +1,40 @@
 import { parse, createServer } from './inbound/index.js';
 import { send } from './outbound/index.js';
-import * as utils from '@cocreate/utils';
+import { encodeContent, decodeContent } from '@cocreate/utils';
+
+const utils = { encodeContent, decodeContent };
+
+async function authorize(server, request) {
+    if (typeof server.authorize?.request !== 'function') throw new Error('CoCreate Authorize is required for SMTP sending.');
+    if (typeof request.organizationId !== 'string' || !request.organizationId || typeof request.host !== 'string' || !request.host)
+        throw new TypeError('Trusted SMTP authorization scope is required.');
+    const result = await server.authorize.request(request);
+    if (result?.authorize !== true) throw Object.assign(new Error('SMTP operation is not authorized.'), { code: 'AUTHORIZATION_DENIED' });
+    for (const key of ['organizationId','host','from','recipients','signingDomain'])
+        if (JSON.stringify(result[key]) !== JSON.stringify(request[key])) throw new Error(`SMTP authorization changed ${key}.`);
+    return result;
+}
 
 async function init(server) {
     if (!server || typeof server !== 'object') throw new TypeError('SMTP.init requires a server instance.');
     if (server.smtp) throw new Error('SMTP is already initialized.');
-    const api = { parse, send, createServer: options => createServer(server, options) };
+    const api = {
+        parse,
+        async send(message, options = {}) {
+            const trusted = options.authorization;
+            const recipients = message?.envelope?.to;
+            const request = {
+                ...trusted,
+                api: 'smtp', execute: 'smtp.send',
+                from: message?.envelope?.from ?? null,
+                recipients: Array.isArray(recipients) ? [...recipients] : [],
+                signingDomain: options.dkim?.domain ?? null
+            };
+            await authorize(server, request);
+            return send(message, options);
+        },
+        createServer: options => createServer(server, options)
+    };
     const config = server.config?.get?.('smtp') ?? {};
     const handlers = server.shutdownHandlers ??= new Set();
     const close = () => undefined;

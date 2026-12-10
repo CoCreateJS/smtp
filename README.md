@@ -26,7 +26,7 @@ const listener = server.smtp.createServer({
 });
 ```
 
-Supply the actual CoCreate Utils namespace and trusted recipient and acceptance callbacks. CoCreate TCP owns listener lifecycle. The recipient callback must authorize local delivery; acceptance must return true only after durable storage of the entire transaction. Alternatively supply `persistence: { storage, database, array, authorizeRecipient, confirmDurability }` instead of the two top-level callbacks. The DB adapter resolves organization scope and revalidates recipient authorization before creation. `confirmDurability(response, request)` must confirm the specific write; CRUD success alone is insufficient. Cross-organization transactions are temporarily rejected. Authorization and creation are not atomic.
+CoCreate Utils codecs are bound internally. CoCreate TCP owns listener lifecycle. When explicit `authorizeRecipient` is omitted, SMTP resolves the address domain through `server.db.getOrganization()` and calls `server.authorize.request()` with `api: "smtp"`, `execute: "smtp.recipient"`, the recipient and organization scope. An explicit recipient policy can replace that behavior. Acceptance must return true only after durable storage of the entire transaction. Alternatively supply `persistence: { storage, database, array, confirmDurability }`; DB resolves organization scope and rechecks recipient authorization before create. `confirmDurability(response, request)` must confirm the specific write; CRUD success alone is insufficient. Cross-organization transactions are temporarily rejected. Authorization and creation are not atomic.
 
 Defaults: 10 MiB message limit, 100 recipients, 300000 ms timeout. STARTTLS uses the supplied `secureContext` or CoCreate TLS `SNICallback`; `requireTLS` is optional. Proxy forwarding is disabled to preserve direct peer identity. Optional `authentication: { dkim: true, spf: true, dmarc: true, organizationalDomain }` enables authentication projections. Organizational domain discovery is supplied by a trusted provider. Authentication is not automatic policy enforcement.
 
@@ -43,10 +43,13 @@ const result = await server.smtp.send({
               { name: 'to', value: 'recipient@example.net' },
               { name: 'subject', value: 'Example' }],
     body: Buffer.from('Hello\r\n').toString('base64')
-}, { hostname: 'mail.example.org' });
+}, {
+    hostname: 'mail.example.org',
+    authorization: { organizationId, host, userId }
+});
 ```
 
-Direct MX delivery returns `{recipients: [...]}` with per-recipient status `delivered`, `failed`, `deferred` or `unknown`. Delivered means remote SMTP acceptance, not inbox delivery. Unknown means ambiguous completion and must not be blindly retried. Authenticated STARTTLS is required by default; explicit `allowPlaintext` permits delivery only when STARTTLS is not advertised. No downgrade after TLS failure. Restrict sending to trusted callers and enforce destination network policy. Optional `dkim: {domain, selector, algorithm, sign}` delegates signing to a trusted provider. `sign({algorithm, domain, selector, data})` returns a Buffer; RSA signs canonicalized bytes with SHA-256, Ed25519 signs the supplied SHA-256 digest. Key authorization and DNS publication belong to the provider.
+`server.smtp.send()` requires a trusted authorization scope and `server.authorize.request()` approval for `api: "smtp"`, `execute: "smtp.send"`, envelope identities, recipient addresses and signing domain. Direct MX delivery returns `{recipients: [...]}` with per-recipient status `delivered`, `failed`, `deferred` or `unknown`. SMTP resolves MX hosts, rejects private and special-use destination addresses, and pins each connection to a checked public address. An injected connector is a trusted host/test boundary and owns its destination policy. Delivered means remote SMTP acceptance, not inbox delivery. Unknown means ambiguous completion and must not be blindly retried. Authenticated STARTTLS is required by default; explicit `allowPlaintext` permits delivery only when STARTTLS is not advertised. No downgrade after TLS failure. Optional `dkim: {domain, selector, algorithm, sign}` delegates signing to a trusted provider. `sign({algorithm, domain, selector, data})` returns a Buffer; RSA signs canonicalized bytes with SHA-256, Ed25519 signs the supplied SHA-256 digest. CoCreate KMS does not yet expose managed RSA/Ed25519 DKIM signing; key authorization and DNS publication remain provider responsibilities.
 
 ## Scope and limitations
 

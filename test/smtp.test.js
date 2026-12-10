@@ -39,7 +39,15 @@ test('rejects invalid header framing', async () => {
 });
 test('outbound rejects invalid input', async () => {
     const api = await smtp.init({});
-    await assert.rejects(api.send({}), TypeError);
+    await assert.rejects(api.send({}), /Authorize/);
+});
+test('outbound API requires CoCreate authorization before transport', async () => {
+    let checked;
+    const api = await smtp.init({ authorize: { async request(request) { checked=request; return { ...request, authorize:false }; } } });
+    await assert.rejects(api.send({envelope:{from:null,to:['b@example.net']}},{hostname:'mail.example.org',authorization:{organizationId:'org',host:'example.org'}}), {code:'AUTHORIZATION_DENIED'});
+    assert.equal(checked.api,'smtp');
+    assert.equal(checked.execute,'smtp.send');
+    assert.deepEqual(checked.recipients,['b@example.net']);
 });
 
 import { parseMessage, serializeMessage, getHeaderValues } from '../src/core/message.js';

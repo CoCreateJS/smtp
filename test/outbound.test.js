@@ -20,10 +20,24 @@ async function fixture(fn, {drop=false}={}) {
     try {await fn({...options,connect:()=>net.createConnection(server.address().port,'127.0.0.1')},commands);} finally {await new Promise(resolve=>server.close(resolve));}
 }
 test('outbound delivers accepted recipients and dot stuffs',()=>fixture(async(opts,commands)=>{const r=await send(message,opts);assert.equal(r.recipients.find(r=>r.recipient.startsWith('b')).status,'delivered');assert.equal(r.recipients.find(r=>r.recipient.startsWith('c')).status,'failed');assert.ok(commands.includes('..hello'));}));
+test('loopback receiver preserves standard message relationship headers',()=>fixture(async(opts,commands)=>{
+    const reply={...message,headers:[{name:'from',value:'a@example.org'},{name:'message-id',value:'<reply@example.org>'},{name:'in-reply-to',value:'<root@example.org>'},{name:'references',value:'<root@example.org> <prior@example.org>'}]};
+    const result=await send(reply,{...opts,port:25});
+    assert.equal(result.recipients.find(recipient=>recipient.recipient.startsWith('b@')).status,'delivered');
+    assert.ok(commands.includes('message-id: <reply@example.org>'));
+    assert.ok(commands.includes('in-reply-to: <root@example.org>'));
+    assert.ok(commands.includes('references: <root@example.org> <prior@example.org>'));
+}));
 test('lost final reply is unknown, never retried',()=>fixture(async(opts)=>{const r=await send(message,opts);assert.equal(r.recipients.find(r=>r.recipient.startsWith('b')).status,'unknown');},{drop:true}));
 test('null MX prevents connections',async()=>{const r=await send(message,{...options,resolver:{resolveMx:async()=>[{priority:0,exchange:'.'}]},connect:()=>assert.fail()});assert.ok(r.recipients.every(r=>r.status==='failed'));});
 test('plaintext requires opt-in',()=>fixture(async(opts,commands)=>{const r=await send(message,{...opts,allowPlaintext:false});assert.ok(r.recipients.every(x=>x.status==='deferred'));assert.ok(!commands.some(x=>x.startsWith('MAIL FROM')));}));
 test('rejects injected envelope',async()=>assert.rejects(send({...message,envelope:{...message.envelope,from:'a@example.org>\r\nDATA'}},options)));
+test('rejects MX hosts resolving only to restricted addresses before connecting',async()=>{
+    let lookedUp=false;
+    const result=await send(message,{hostname:'mail.example.org',resolver:{resolveMx:async()=>[{priority:10,exchange:'mx.private.test'}],lookup:async()=>{lookedUp=true;return [{address:'10.0.0.8',family:4}]}}});
+    assert.equal(lookedUp,true);
+    assert.ok(result.recipients.every(recipient=>recipient.status==='failed'));
+});
 
 import tls from 'node:tls';
 import {readFileSync} from 'node:fs';

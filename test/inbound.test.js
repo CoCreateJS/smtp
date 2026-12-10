@@ -4,6 +4,7 @@ import net from 'node:net';
 import { once } from 'node:events';
 import smtp from '../src/index.js';
 import { utils } from './mocks/utils.js';
+import { createServer } from '../src/inbound/index.js';
 
 async function fixture(t, overrides = {}) {
     const messages = [];
@@ -39,6 +40,21 @@ test('oversize message rejected and session resets', {timeout:5000}, async t => 
     const f=await fixture(t,{maxBytes:20}); await envelope(f); assert.equal(await f.command('Subject: x\r\n\r\n12345678901234567890\r\n.'),552); assert.equal(f.messages.length,0); assert.equal(await f.command('MAIL FROM:<>'),250);
 });
 test('registration fails closed without integration dependencies', async()=>{const api=await smtp.init({}); assert.throws(()=>api.createServer({}),/TCP/);});
+test('recipient policy binds to the resolved organization through CoCreate Authorize', {timeout:5000}, async t=>{
+    const requests=[];
+    const server={db:{getOrganization:async({host})=>({uuid:host==='example.org'?'org-1':null})},authorize:{async request(input){requests.push(input);return {...input,authorize:input.recipient==='a@example.org'};}},tcp:{createServer(_port,_secure,handler,options){assert.equal(options.proxy,false);return net.createServer(handler);}}};
+    const listener=createServer(server,{port:0,hostname:'mail.example.org',utils,accept:async()=>true});
+    listener.listen(0,'127.0.0.1');await once(listener,'listening');
+    const socket=net.connect(listener.address().port,'127.0.0.1');
+    t.after(async()=>{socket.destroy();await new Promise(resolve=>listener.close(resolve));});
+    let buffer='',lines=[],waiters=[];socket.on('data',chunk=>{buffer+=chunk.toString();let i;while((i=buffer.indexOf('\r\n'))>=0){const line=buffer.slice(0,i);buffer=buffer.slice(i+2);if(waiters.length)waiters.shift()(line);else lines.push(line);}});
+    const line=()=>lines.length?Promise.resolve(lines.shift()):new Promise(resolve=>waiters.push(resolve));
+    const reply=async()=>{let value;do{value=await line();}while(!/^\d{3} /.test(value));return Number(value.slice(0,3));};
+    const command=async value=>{socket.write(value+'\r\n');return reply();};
+    assert.equal(await reply(),220);assert.equal(await command('EHLO client.test'),250);assert.equal(await command('MAIL FROM:<>'),250);
+    assert.equal(await command('RCPT TO:<a@example.org>'),250);assert.equal(await command('RCPT TO:<x@example.org>'),550);
+    assert.equal(requests[0].execute,'smtp.recipient');assert.equal(requests[0].organizationId,'org-1');assert.equal(requests[0].recipient,'a@example.org');
+});
 test('cross organization recipient requires separate transaction', {timeout:5000}, async t=>{
     const f=await fixture(t,{authorizeRecipient:address=>({organizationId:address.split('@')[1]})});
     assert.equal(await f.command('EHLO client'),250); assert.equal(await f.command('MAIL FROM:<>'),250);

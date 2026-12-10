@@ -1,4 +1,4 @@
-import net from 'node:net';
+import net, { BlockList, isIP } from 'node:net';
 import tls from 'node:tls';
 import { signDkim } from '../core/authentication.js';
 import dns from 'node:dns/promises';
@@ -15,6 +15,28 @@ function domain(address) {
 function bounded(promise, timeout) {
     let timer;
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('SMTP deadline exceeded')), timeout); })]).finally(() => clearTimeout(timer));
+}
+const restricted = new BlockList();
+for (const [range, prefix] of [
+    ['0.0.0.0',8], ['10.0.0.0',8], ['100.64.0.0',10], ['127.0.0.0',8],
+    ['169.254.0.0',16], ['172.16.0.0',12], ['192.0.0.0',24], ['192.0.2.0',24],
+    ['192.88.99.0',24], ['192.168.0.0',16], ['198.18.0.0',15], ['198.51.100.0',24],
+    ['203.0.113.0',24], ['224.0.0.0',4], ['240.0.0.0',4]
+]) restricted.addSubnet(range,prefix,'ipv4');
+for (const [range, prefix] of [['::',128],['::1',128],['fc00::',7],['fe80::',10],['ff00::',8],['2001:db8::',32]]) restricted.addSubnet(range,prefix,'ipv6');
+const isPublicAddress = address => {
+    const family = isIP(address);
+    if (family === 4) return !restricted.check(address,'ipv4');
+    if (family !== 6 || address.includes('%') || address.toLowerCase().startsWith('::ffff:')) return false;
+    const global = new BlockList();
+    global.addSubnet('2000::',3,'ipv6');
+    return global.check(address,'ipv6') && !restricted.check(address,'ipv6');
+};
+async function publicAddress(host, resolver, timeout) {
+    const records = await bounded(resolver.lookup(host,{all:true,verbatim:true}),timeout);
+    const record = records.find(item => isPublicAddress(item.address));
+    if (!record) throw Object.assign(new Error('MX destination has no public address'),{code:'EDESTINATION'});
+    return record.address;
 }
 async function mx(host, resolver, timeout) {
     let records;
@@ -67,7 +89,7 @@ async function deliver(host, recipients, envelope, wire, options) {
     const record = (recipient, reply, state = status(reply.code)) => results.set(recipient, {recipient, host, status:state, ...reply});
     const requireCode = (reply, expected) => { if (!expected.includes(reply.code)) throw Object.assign(new Error(reply.message), {reply}); };
     try {
-        socket = connect({host, port});
+        socket = connect({host:options.address ?? host, port});
         deadlineTimer = setTimeout(() => socket?.destroy(new Error("SMTP transaction deadline exceeded")), transactionTimeout);
         let client = connection(socket, remainingTime());
         requireCode(await client.read(), [220]);
@@ -112,7 +134,7 @@ async function deliver(host, recipients, envelope, wire, options) {
 }
 
 // Direct MTA delivery with authenticated STARTTLS by default.
-export async function send(message, {hostname, allowPlaintext = false, ca, dkim, resolver = dns, connect = options => net.createConnection(options), port = 25, timeout = 30000, transactionTimeout = 300000, maxBytes = 10*1024*1024} = {}) {
+export async function send(message, {hostname, allowPlaintext = false, ca, dkim, resolver = dns, connect, port = 25, timeout = 30000, transactionTimeout = 300000, maxBytes = 10*1024*1024} = {}) {
     const envelope = normalizeEnvelope(message?.envelope);
     if (!domainPattern.test(hostname ?? '') || !Number.isSafeInteger(timeout) || timeout <= 0 || !Number.isSafeInteger(transactionTimeout) || transactionTimeout <= 0 || transactionTimeout > 2147483647 || timeout > 2147483647 || !Number.isSafeInteger(maxBytes) || maxBytes <= 0 || !Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('Invalid outbound configuration');
     if (envelope.from !== null) domain(envelope.from);
@@ -134,7 +156,18 @@ export async function send(message, {hostname, allowPlaintext = false, ca, dkim,
         if (!hosts.length) { results.push(...recipients.map(recipient => ({recipient,status:'failed',code:556,message:'Domain accepts no mail'}))); continue; }
         let remaining = recipients;
         for (let i=0;i<Math.min(hosts.length,10);i++) {
-            const attempt = await deliver(hosts[i],remaining,envelope,wire,{hostname,port,timeout,connect,allowPlaintext,ca,transactionTimeout});
+            let address;
+            try {
+                // An injected connector is an explicit trusted test/host boundary.
+                address = connect ? hosts[i] : await publicAddress(hosts[i],resolver,timeout);
+            } catch (error) {
+                if (['EDESTINATION','ENOTFOUND','EAI_AGAIN','ETIMEDOUT','ETIMEOUT'].includes(error.code) && i + 1 < Math.min(hosts.length,10)) continue;
+                const state = error.code === 'EDESTINATION' || error.code === 'ENOTFOUND' ? 'failed' : 'deferred';
+                results.push(...remaining.map(recipient=>({recipient,status:state,code:null,message:error.message})));
+                remaining=[];
+                break;
+            }
+            const attempt = await deliver(hosts[i],remaining,envelope,wire,{hostname,port,timeout,connect:connect ?? (options=>net.createConnection(options)),address,allowPlaintext,ca,transactionTimeout});
             remaining = [];
             for (const result of attempt) {
                 if (result.status === 'deferred' && i+1 < Math.min(hosts.length,10)) remaining.push(result.recipient);
