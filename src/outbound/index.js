@@ -2,7 +2,7 @@ import net, { BlockList, isIP } from 'node:net';
 import tls from 'node:tls';
 import { signDkim } from '../core/authentication.js';
 import dns from 'node:dns/promises';
-import { normalizeEnvelope, serializeMessage } from '../core/message.js';
+import { normalizeEnvelope, parseMessage, serializeMessage } from '../core/message.js';
 
 const domainPattern = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i;
 const mailboxPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[^@]+$/i;
@@ -176,5 +176,5 @@ export async function send(message, {hostname, allowPlaintext = false, ca, dkim,
             if (!remaining.length) break;
         }
     }
-    return {recipients:results, message};
+    return {recipients:results, message:parseMessage(Buffer.from(data,'ascii'),{envelope})};
 }

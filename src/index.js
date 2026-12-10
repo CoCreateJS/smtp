@@ -11,7 +11,7 @@ async function authorize(server, request) {
         throw new TypeError('Trusted SMTP authorization scope is required.');
     const result = await server.authorize.request(request);
     if (result?.authorize !== true) throw Object.assign(new Error('SMTP operation is not authorized.'), { code: 'AUTHORIZATION_DENIED' });
-    for (const key of ['organizationId','host','from','recipients','signingDomain'])
+    for (const key of ['organizationId','host','from','recipients','signingDomain','signingSelector','signingKeyId','signingAlgorithm'])
         if (JSON.stringify(result[key]) !== JSON.stringify(request[key])) throw new Error(`SMTP authorization changed ${key}.`);
     return result;
 }
@@ -31,11 +31,24 @@ async function init(server) {
                 api: 'smtp', execute: 'smtp.send',
                 from: outgoing?.envelope?.from ?? null,
                 recipients: Array.isArray(recipients) ? [...recipients] : [],
-                signingDomain: options.dkim?.domain ?? null
+                signingDomain: options.dkim?.domain ?? null,
+                signingSelector: options.dkim?.selector ?? null,
+                signingKeyId: options.dkim?.keyId ?? options.dkim?.uuid ?? null,
+                signingAlgorithm: options.dkim?.algorithm ?? (options.dkim ? 'rsa-sha256' : null)
             };
             await authorize(server, request);
-            const result = await send(outgoing, {...options, ...(prepared.wire ? {serialized: prepared.wire} : {})});
-            if (prepared.email) result.message = prepared.email;
+            const dkim = options.dkim && {...options.dkim};
+            if (dkim && typeof dkim.sign !== 'function') {
+                const keyId = dkim.keyId ?? dkim.uuid;
+                if (!keyId || typeof server.kms?.signDkim !== 'function')
+                    throw new Error('Managed DKIM signing requires server.kms.signDkim and dkim.keyId.');
+                dkim.sign = ({algorithm, domain, selector, data}) => server.kms.signDkim({
+                    ...trusted, uuid:keyId, algorithm, domain, selector, data
+                });
+            }
+            const result = await send(outgoing, {...options, dkim, ...(prepared.wire ? {serialized: prepared.wire} : {})});
+            if (prepared.email) result.message = {...prepared.email,
+                headers:result.message.headers, body:result.message.body, raw:result.message.raw, envelope:result.message.envelope};
             return result;
         },
         createServer: options => createServer(server, options)

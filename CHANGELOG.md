@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Integrate managed RSA-SHA256 and Ed25519-SHA256 DKIM signing through injected `server.kms`, binding key, domain, selector, and algorithm into SMTP authorization.
 - Add a shared unified email object for inbound parsing, durable acceptance, editing, and outbound composition.
 - Generate missing outbound Message-ID and Date; return finalized identity and wire metadata to callers.
 - Build text, HTML alternative, related inline-resource, and mixed attachment MIME structures; omit BCC from serialized headers.
