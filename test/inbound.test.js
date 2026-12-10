@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { once } from 'node:events';
+import smtp from '../src/index.js';
+import { utils } from './mocks/utils.js';
+
+async function fixture(t, overrides = {}) {
+    const messages = [];
+    const server = { tcp: { createServer(port, secure, handler, options) {
+        assert.equal(port, 0); assert.equal(secure, false); assert.equal(options.proxy, false);
+        return net.createServer(handler);
+    } } };
+    const api = await smtp.init(server);
+    const listener = api.createServer({port:0, hostname:'mail.example.org', utils, authorizeRecipient: address => address === 'a@example.org', accept: object => { messages.push(object); return true; }, ...overrides});
+    listener.listen(0,'127.0.0.1'); await once(listener,'listening');
+    const socket = net.connect(listener.address().port,'127.0.0.1');
+    t.after(() => { socket.destroy(); listener.close(); });
+    let buffer = '', lines = [], wake;
+    socket.on('data', chunk => { buffer += chunk.toString(); let i; while ((i=buffer.indexOf('\r\n'))>=0) { lines.push(buffer.slice(0,i)); buffer=buffer.slice(i+2); } wake?.(); });
+    async function response() { while (true) { if (!lines.length) await new Promise(resolve => wake=resolve); const line=lines.shift(); if (line && /^\d{3} /.test(line)) return Number(line.slice(0,3)); } }
+    async function command(value) { socket.write(value+'\r\n'); return response(); }
+    assert.equal(await response(),220);
+    return {messages, socket, command, response};
+}
+async function envelope(f) { assert.equal(await f.command('EHLO client.example.org'),250); assert.equal(await f.command('MAIL FROM:<>'),250); assert.equal(await f.command('RCPT TO:<a@example.org>'),250); assert.equal(await f.command('DATA'),354); }
+test('real TCP delivery preserves dot transparency, null sender and MIME', {timeout:5000}, async t => {
+    const f=await fixture(t); await envelope(f);
+    f.socket.write('Subject: test\r'); f.socket.write('\n\r\n..hello\r\n.\r\n');
+    assert.equal(await f.response(),250); assert.equal(f.messages[0].mime.text,'.hello\r\n'); assert.equal(f.messages[0].envelope.from,null); assert.equal(await f.command('QUIT'),221);
+});
+test('sequence, relay rejection and reset', {timeout:5000}, async t => {
+    const f=await fixture(t); assert.equal(await f.command('DATA'),503); assert.equal(await f.command('HELO client'),250); assert.equal(await f.command('MAIL FROM:<b@example.org>'),250); assert.equal(await f.command('RCPT TO:<external@example.net>'),550); assert.equal(await f.command('DATA'),503); assert.equal(await f.command('RSET'),250); assert.equal(await f.command('RCPT TO:<a@example.org>'),503);
+});
+test('failed durable acceptance never returns success', {timeout:5000}, async t => {
+    const f=await fixture(t,{accept:async()=>{throw Error('disk');}}); await envelope(f); assert.equal(await f.command('Subject: x\r\n\r\nhello\r\n.'),451);
+});
+test('oversize message rejected and session resets', {timeout:5000}, async t => {
+    const f=await fixture(t,{maxBytes:20}); await envelope(f); assert.equal(await f.command('Subject: x\r\n\r\n12345678901234567890\r\n.'),552); assert.equal(f.messages.length,0); assert.equal(await f.command('MAIL FROM:<>'),250);
+});
+test('registration fails closed without integration dependencies', async()=>{const api=await smtp.init({}); assert.throws(()=>api.createServer({}),/TCP/);});
+test('cross organization recipient requires separate transaction', {timeout:5000}, async t=>{
+    const f=await fixture(t,{authorizeRecipient:address=>({organizationId:address.split('@')[1]})});
+    assert.equal(await f.command('EHLO client'),250); assert.equal(await f.command('MAIL FROM:<>'),250);
+    assert.equal(await f.command('RCPT TO:<a@example.org>'),250);
+    assert.equal(await f.command('RCPT TO:<b@example.net>'),452);
+    assert.equal(await f.command('DATA'),354); assert.equal(await f.command('Subject: x\r\n\r\nhello\r\n.'),250);
+    assert.deepEqual(f.messages[0].envelope.to,['a@example.org']);
+});
+test('unresolved recipient callback cannot hold session indefinitely', {timeout:3000}, async t=>{
+ const f=await fixture(t,{timeout:100,authorizeRecipient:()=>new Promise(()=>{})});
+ assert.equal(await f.command('EHLO client'),250);assert.equal(await f.command('MAIL FROM:<>'),250);
+ const code=await f.command('RCPT TO:<a@example.org>');assert.ok([421,451].includes(code));assert.equal(f.messages.length,0);
+});
+test('unadvertised 8-bit and NUL DATA rejected without losing framing', {timeout:5000}, async t=>{
+ const f=await fixture(t); await envelope(f);
+ f.socket.write(Buffer.concat([Buffer.from('Subject: x\r\n\r\n'),Buffer.from([0,255]),Buffer.from('\r\n.\r\n')]));
+ assert.equal(await f.response(),554); assert.equal(f.messages.length,0); assert.equal(await f.command('MAIL FROM:<>'),250);
+});
+test('commands without parameters reject arguments without changing transaction', {timeout:5000}, async t=>{
+ const f=await fixture(t); assert.equal(await f.command('EHLO client'),250); assert.equal(await f.command('MAIL FROM:<>'),250);
+ for(const verb of ['QUIT','RSET','DATA','STARTTLS']) assert.equal(await f.command(verb+' invalid'),501);
+ assert.equal(await f.command('RCPT TO:<a@example.org>'),250); assert.equal(await f.command('DATA'),354);
+ assert.equal(await f.command('Subject: x\r\n\r\nhello\r\n.'),250);
+});
+test('independent Python SMTP client delivers message', {timeout:5000}, async t=>{
+ const {execFile}=await import('node:child_process'); const {promisify}=await import('node:util');
+ const messages=[]; const {session}=await import('../src/inbound/session.js');
+ const listener=net.createServer(socket=>session(socket,{hostname:'localhost',utils,authorizeRecipient:()=>true,accept:o=>{messages.push(o);return true;},maxBytes:10000,maxRecipients:10,timeout:3000}));
+ listener.listen(0,'127.0.0.1'); await once(listener,'listening'); t.after(()=>listener.close());
+ await promisify(execFile)('python3',['-c',`import smtplib,sys\nwith smtplib.SMTP('127.0.0.1',int(sys.argv[1]),timeout=3) as s:\n s.sendmail('b@example.org',['a@example.org'], 'Subject: independent\\r\\n\\r\\n.dot\\r\\n')`,String(listener.address().port)]);
+ assert.equal(messages.length,1); assert.equal(messages[0].mime.text,'.dot\r\n');
+});

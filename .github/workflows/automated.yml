@@ -1,0 +1,37 @@
+name: Automated Workflow
+on:
+  push:
+    branches: [main]
+jobs:
+  about:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sync package metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB }}
+        run: |
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}" -f description="$(jq -r .description package.json)"
+          jq '{names: .keywords}' package.json | gh api --method PUT "repos/${GITHUB_REPOSITORY}/topics" --input -
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - name: Require final license
+        run: grep -q "END OF TERMS AND CONDITIONS" LICENSE
+      - name: Install Semantic Release & Plugins
+        run: npm install -g semantic-release @semantic-release/changelog @semantic-release/npm @semantic-release/github @semantic-release/git
+      - name: Run Semantic Release
+        run: npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
