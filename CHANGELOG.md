@@ -1,3 +1,10 @@
+## [1.0.3](https://github.com/CoCreateJS/smtp/compare/v1.0.2...v1.0.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* update CoCreate dependency ranges ([686c689](https://github.com/CoCreateJS/smtp/commit/686c68958d9fa84350398986c041d77ed5a5a151))
+
 ## [1.0.2](https://github.com/CoCreateJS/smtp/compare/v1.0.1...v1.0.2) (2026-12-10)
 
 
