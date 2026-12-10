@@ -1,3 +1,22 @@
+# 1.0.0 (2026-12-10)
+
+
+### Bug Fixes
+
+* **smtp:** consume injected TCP capability ([9e4f930](https://github.com/CoCreateJS/smtp/commit/9e4f9305838c1032ecc052ef770b94cbc4941d15))
+* **workflow:** improve automated workflow for syncing package metadata ([0fa8ae2](https://github.com/CoCreateJS/smtp/commit/0fa8ae2a42e5a818d66448adbc28cf321d8af17c))
+
+
+### Features
+
+* add src/inbound/index.js ([43d7d4c](https://github.com/CoCreateJS/smtp/commit/43d7d4cfb47d46b50585a98da055377b7073c214))
+* add src/inbound/storage.js ([d17ef2b](https://github.com/CoCreateJS/smtp/commit/d17ef2b6d9e983ccf257dba041756ac9a93aec3b))
+* **smtp:** expose unified email message contract ([3244224](https://github.com/CoCreateJS/smtp/commit/324422493c764cc568c132789fe8f889b2e63677))
+* **smtp:** harden authorization and outbound delivery ([96bbc4b](https://github.com/CoCreateJS/smtp/commit/96bbc4b88c7d996ff46ec814fec88c10ee8f4efe))
+* **smtp:** integrate managed DKIM signing and runtime authorization ([9412df0](https://github.com/CoCreateJS/smtp/commit/9412df0f637bc3218ed52314e68d07a6be6e170c))
+* **smtp:** integrate native SMTP transport ([4a48ed3](https://github.com/CoCreateJS/smtp/commit/4a48ed330face93e4833303bdd4a19fda6031962))
+* **smtp:** support quoted-printable attachments ([bbe5a4b](https://github.com/CoCreateJS/smtp/commit/bbe5a4bb98d353244fa444ca0a9f2ae8515e534a))
+
 # V9 development checkpoint
 
 - Consolidate current API documentation and runtime integration checklist.
