@@ -1,3 +1,10 @@
+## [1.0.2](https://github.com/CoCreateJS/smtp/compare/v1.0.1...v1.0.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **release:** verify ESM release flow ([4c2df6b](https://github.com/CoCreateJS/smtp/commit/4c2df6b21fb284067ae4c4cb24c442b5bdd7651d))
+
 ## [1.0.1](https://github.com/CoCreateJS/smtp/compare/v1.0.0...v1.0.1) (2026-12-10)
 
 

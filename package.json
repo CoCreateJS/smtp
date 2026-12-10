@@ -1,7 +1,7 @@
 {
   "name": "@cocreate/smtp",
   "displayName": "CoCreate SMTP",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Native, headless SMTP transport and structured email messages for CoCreate servers.",
   "keywords": [
     "javascript",
