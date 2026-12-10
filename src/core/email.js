@@ -1,7 +1,7 @@
 import { parseMessage, getHeaderValues, serializeMessage, normalizeEnvelope } from './message.js';
 import { parseMime } from './mime.js';
 
-const singleton = new Set(['from','sender','to','cc','bcc','reply-to','subject','date','message-id','in-reply-to','references']);
+const singleton = new Set(['from','sender','to','cc','bcc','reply-to','subject','date','message-id','in-reply-to','references','mime-version']);
 const clean = value => { value=String(value ?? ''); if(/[\r\n\0]/.test(value)) throw new TypeError('Invalid header value'); return value; };
 const header = (headers, name) => headers.filter(h => h.name === name).map(h => h.value);
 function decodeWords(value, utils) {
@@ -83,11 +83,28 @@ function encodeHeader(value) {
     if (/^[\x20-\x7e]*$/.test(value)) return value;
     return `=?UTF-8?B?${Buffer.from(value).toString('base64')}?=`;
 }
+function quotedPrintable(bytes) {
+    let out='', column=0;
+    for(let i=0;i<bytes.length;i++){
+        const byte=bytes[i], trailing=(byte===32||byte===9)&&(i===bytes.length-1||bytes[i+1]===10||bytes[i+1]===13);
+        const token=byte===13&&bytes[i+1]===10?'\r\n':(byte>=33&&byte<=60||byte>=62&&byte<=126||byte===32&&!trailing||byte===9&&!trailing)?String.fromCharCode(byte):`=${byte.toString(16).toUpperCase().padStart(2,'0')}`;
+        if(token==='\r\n'){out+='\r\n';column=0;i++;continue;}
+        if(column+token.length>73){out+='=\r\n';column=0;}
+        out+=token;column+=token.length;
+    }
+    return out;
+}
+function transfer(bytes, encoding) {
+    if(encoding==='quoted-printable') return quotedPrintable(bytes);
+    if(encoding!=='base64') throw new TypeError('Attachment encoding must be base64 or quoted-printable');
+    return b64(bytes);
+}
 function attachmentHeaders(a) {
     const type=clean(a.contentType||'application/octet-stream');
     const disposition=clean(a.contentDisposition||'attachment');
     const filename=a.filename?`; filename*=UTF-8''${encodeURIComponent(a.filename)}`:'';
-    return [`Content-Type: ${type}${a.filename?`; name*=UTF-8''${encodeURIComponent(a.filename)}`:''}`,`Content-Disposition: ${disposition}${filename}`,...(a.contentId?[`Content-ID: <${clean(a.contentId).replace(/[<>]/g,'')}>`]:[]),'Content-Transfer-Encoding: base64'];
+    const encoding=a.encoding??'base64';
+    return [`Content-Type: ${type}${a.filename?`; name*=UTF-8''${encodeURIComponent(a.filename)}`:''}`,`Content-Disposition: ${disposition}${filename}`,...(a.contentId?[`Content-ID: <${clean(a.contentId).replace(/[<>]/g,'')}>`]:[]),`Content-Transfer-Encoding: ${encoding}`];
 }
 function part(headers, body) { return Buffer.from(headers.join('\r\n')+'\r\n\r\n'+body,'utf8'); }
 function composeBody(email) {
@@ -103,14 +120,14 @@ function composeBody(email) {
     if(inline.length){
         const boundary=`cocreate-related-${crypto.randomUUID()}`;
         const chunks=[`--${boundary}\r\n${body.toString()}`];
-        for(const a of inline){ if(typeof a.data!=='string'||Buffer.from(a.data,'base64').toString('base64')!==a.data) throw new TypeError('Attachment data must be canonical base64'); chunks.push(`--${boundary}\r\n${part(attachmentHeaders(a),b64(Buffer.from(a.data,'base64'))).toString()}`); }
+        for(const a of inline){ if(typeof a.data!=='string'||Buffer.from(a.data,'base64').toString('base64')!==a.data) throw new TypeError('Attachment data must be canonical base64'); chunks.push(`--${boundary}\r\n${part(attachmentHeaders(a),transfer(Buffer.from(a.data,'base64'),a.encoding??'base64')).toString()}`); }
         chunks.push(`--${boundary}--`);
         body=part([`Content-Type: multipart/related; boundary="${boundary}"`],chunks.join('\r\n'));
     }
     if(!regular.length) return body;
     const boundary=`cocreate-mixed-${crypto.randomUUID()}`;
     const chunks=[`--${boundary}\r\n${body.toString()}`];
-    for(const a of regular){ if(typeof a.data!=='string'||Buffer.from(a.data,'base64').toString('base64')!==a.data) throw new TypeError('Attachment data must be canonical base64'); chunks.push(`--${boundary}\r\n${part(attachmentHeaders(a),b64(Buffer.from(a.data,'base64'))).toString()}`); }
+    for(const a of regular){ if(typeof a.data!=='string'||Buffer.from(a.data,'base64').toString('base64')!==a.data) throw new TypeError('Attachment data must be canonical base64'); chunks.push(`--${boundary}\r\n${part(attachmentHeaders(a),transfer(Buffer.from(a.data,'base64'),a.encoding??'base64')).toString()}`); }
     chunks.push(`--${boundary}--`);
     return part([`Content-Type: multipart/mixed; boundary="${boundary}"`],chunks.join('\r\n'));
 }
@@ -125,6 +142,7 @@ export function emailToMessage(email, {utils, now=new Date()}={}) {
     add('date',date.toUTCString());
     const messageId=email.messageId??`<${crypto.randomUUID()}@cocreate>`; add('message-id',messageId);
     if(email.inReplyTo?.length)add('in-reply-to',email.inReplyTo.join(' ')); if(email.references?.length)add('references',email.references.join(' '));
+    add('mime-version','1.0');
     const body=composeBody(email);
     const parsed=parseMessage(body);
     const top=parsed.headers;
