@@ -68,7 +68,7 @@ test('alternative compatible TCP implementation is accepted by interface alone',
 });
 test('recipient policy binds to the resolved organization through CoCreate Authorize', {timeout:5000}, async t=>{
     const requests=[];
-    const server={db:{getOrganization:async({host})=>({uuid:host==='example.org'?'org-1':null})},authorize:{async request(input){requests.push(input);return {...input,authorize:input.recipient==='a@example.org'};}},tcp:{createServer(_port,_secure,handler,options){assert.equal(options.proxy,false);return net.createServer(handler);}}};
+    const server={db:{getOrganization:async({host})=>({uuid:host==='example.org'?'org-1':null})},authorize:{async request(input){requests.push(input);return input.recipient==='a@example.org';}},tcp:{createServer(_port,_secure,handler,options){assert.equal(options.proxy,false);return net.createServer(handler);}}};
     const listener=createServer(server,{port:0,hostname:'mail.example.org',utils,accept:async()=>true});
     listener.listen(0,'127.0.0.1');await once(listener,'listening');
     const socket=net.connect(listener.address().port,'127.0.0.1');

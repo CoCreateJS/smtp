@@ -9,11 +9,13 @@ async function authorize(server, request) {
     if (typeof server.authorize?.request !== 'function') throw new Error('CoCreate Authorize is required for SMTP sending.');
     if (typeof request.organizationId !== 'string' || !request.organizationId || typeof request.host !== 'string' || !request.host)
         throw new TypeError('Trusted SMTP authorization scope is required.');
-    const result = await server.authorize.request(request);
-    if (result?.authorize !== true) throw Object.assign(new Error('SMTP operation is not authorized.'), { code: 'AUTHORIZATION_DENIED' });
-    for (const key of ['organizationId','host','from','recipients','signingDomain','signingSelector','signingKeyId','signingAlgorithm'])
-        if (JSON.stringify(result[key]) !== JSON.stringify(request[key])) throw new Error(`SMTP authorization changed ${key}.`);
-    return result;
+    const fields = ['organizationId','host','from','recipients','signingDomain','signingSelector','signingKeyId','signingAlgorithm'];
+    const trustedFields = Object.fromEntries(fields.map(key => [key, structuredClone(request[key])]));
+    const authorized = await server.authorize.request(request);
+    if (authorized !== true) throw Object.assign(new Error('SMTP operation is not authorized.'), { code: 'AUTHORIZATION_DENIED' });
+    for (const key of fields)
+        if (JSON.stringify(request[key]) !== JSON.stringify(trustedFields[key])) throw new Error(`SMTP authorization changed ${key}.`);
+    return request;
 }
 
 async function init(server) {

@@ -83,8 +83,7 @@ function serverFixture({actualAuthorization=true}={}){
         server.authorize={async request(input){authorization.push({...input});return implementation.request(input);}};
     } else server.authorize={async request(input){
         authorization.push({...input});
-        input.authorize=!(input.execute==='kms.signDkim'&&server.denyKmsSign);
-        return input;
+        return !(input.execute==='kms.signDkim'&&server.denyKmsSign);
     }};
     server.kms=KMS.init(server);
     return {server,authorization,records};
@@ -156,7 +155,7 @@ for(const algorithm of ['rsa-sha256','ed25519-sha256']) test(`injected CoCreate 
 
 test('managed DKIM requires injected KMS and fails when key signing is unauthorized',async()=>{
     const messageWire={envelope:{from:'a@example.org',to:['b@example.net']},headers:[{name:'from',value:'a@example.org'}],body:{encoding:'base64',data:''}};
-    const noKms=await smtp.init({authorize:{request:async request=>({...request,authorize:true})}});
+    const noKms=await smtp.init({authorize:{request:async()=>true}});
     await assert.rejects(noKms.send(messageWire,{authorization:scope,hostname:'mail.example.test',dkim:{keyId:'missing',domain:'example.test',selector:'mail'}}),/server\.kms\.signDkim/);
 
     const {server}=serverFixture({actualAuthorization:false});

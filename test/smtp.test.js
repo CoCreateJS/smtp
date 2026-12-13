@@ -43,7 +43,7 @@ test('outbound rejects invalid input', async () => {
 });
 test('outbound API requires CoCreate authorization before transport', async () => {
     let checked;
-    const api = await smtp.init({ authorize: { async request(request) { checked=request; return { ...request, authorize:false }; } } });
+    const api = await smtp.init({ authorize: { async request(request) { checked=request; return false; } } });
     await assert.rejects(api.send({envelope:{from:null,to:['b@example.net']}},{hostname:'mail.example.org',authorization:{organizationId:'org',host:'example.org'}}), {code:'AUTHORIZATION_DENIED'});
     assert.equal(checked.api,'smtp');
     assert.equal(checked.execute,'smtp.send');

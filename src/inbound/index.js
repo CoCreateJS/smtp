@@ -24,8 +24,8 @@ export function createServer(server, { port = 25, hostname, authorizeRecipient, 
         if (!organization || organization.error || typeof organization.uuid !== 'string' || !organization.uuid ||
             context.organizationId && context.organizationId !== organization.uuid) return false;
         const request = { organizationId: organization.uuid, host, api: 'smtp', execute: 'smtp.recipient', recipient: address, from: context.from ?? null };
-        const result = await server.authorize.request(request);
-        if (result?.authorize !== true || result.organizationId !== request.organizationId || result.host !== request.host || result.recipient !== address)
+        const authorized = await server.authorize.request(request);
+        if (authorized !== true || request.organizationId !== organization.uuid || request.host !== host || request.recipient !== address)
             return false;
         return context.organizationId ? true : { organizationId: organization.uuid };
     };
