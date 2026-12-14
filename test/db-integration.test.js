@@ -14,8 +14,8 @@ test('actual CoCreate DB stores and recovers unified email while SMTP waits for 
     let db;
     try{
         db=await DB.init(server,{prompt:false,basePath});
-        const getOrganization=db.getOrganization.bind(db);
-        db.getOrganization=async({host})=>host===scope.host?{uuid:scope.organizationId}:getOrganization({host});
+        const getOrganizationId=db.getOrganizationId.bind(db);
+        db.getOrganizationId=async({host})=>host===scope.host?scope.organizationId:getOrganizationId({host});
         server.db=db;
         const api=await smtp.init(server);
         const email=api.parse(Buffer.from('From: sender@outside.test\r\nTo: recipient@mail.integration.test\r\nMessage-ID: <db-roundtrip@outside.test>\r\nSubject: Stored\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nfull object'),{envelope:{from:'sender@outside.test',to:['recipient@mail.integration.test']}});
@@ -38,7 +38,7 @@ test('actual CoCreate DB stores and recovers unified email while SMTP waits for 
         assert.deepEqual(read.object[0].to,email.to);
         assert.equal(read.object[0].text,email.text);
         assert.deepEqual(read.object[0].attachments,email.attachments);
-        await db.close(); db=undefined;
+        await db.persistence?.close(); await db.trees.close(); db=undefined;
 
         const recovered=await DB.init(server,{prompt:false,basePath});
         try{
@@ -47,9 +47,9 @@ test('actual CoCreate DB stores and recovers unified email while SMTP waits for 
             assert.equal(result.object.length,1);
             assert.equal(result.object[0].raw.data,email.raw.data);
             assert.deepEqual(result.object[0].references,email.references);
-        }finally{await recovered.close();}
+        }finally{await recovered.persistence?.close();await recovered.trees.close();}
     }finally{
-        if(db) await db.close();
+        if(db){await db.persistence?.close();await db.trees.close();}
         await rm(basePath,{recursive:true,force:true});
         await server.smtp?.close?.();
     }
