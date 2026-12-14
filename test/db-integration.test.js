@@ -38,7 +38,7 @@ test('actual CoCreate DB stores and recovers unified email while SMTP waits for 
         assert.deepEqual(read.object[0].to,email.to);
         assert.equal(read.object[0].text,email.text);
         assert.deepEqual(read.object[0].attachments,email.attachments);
-        await db.persistence?.close(); await db.trees.close(); db=undefined;
+        await db.trees.close(); await db.persistence?.idle(); db=undefined;
 
         const recovered=await DB.init(server,{prompt:false,basePath});
         try{
@@ -47,9 +47,9 @@ test('actual CoCreate DB stores and recovers unified email while SMTP waits for 
             assert.equal(result.object.length,1);
             assert.equal(result.object[0].raw.data,email.raw.data);
             assert.deepEqual(result.object[0].references,email.references);
-        }finally{await recovered.persistence?.close();await recovered.trees.close();}
+        }finally{await recovered.trees.close();await recovered.persistence?.idle();}
     }finally{
-        if(db){await db.persistence?.close();await db.trees.close();}
+        if(db){await db.trees.close();await db.persistence?.idle();}
         await rm(basePath,{recursive:true,force:true});
         await server.smtp?.close?.();
     }
