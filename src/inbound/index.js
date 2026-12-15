@@ -18,16 +18,18 @@ export function createServer(server, { port = 25, hostname, authorizeRecipient, 
     if (typeof hostname !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(hostname)) throw new TypeError('Valid SMTP hostname required');
     let serverAuthorization = false;
     const authorizeWithServer = async (address, context = {}) => {
-        if (typeof server.authorize?.request !== 'function' || typeof server.db?.getOrganization !== 'function') return false;
+        if (typeof server.authorize?.request !== 'function' || typeof server.db?.getOrganizationId !== 'function') return false;
         const host = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
-        const organization = await server.db.getOrganization({ host });
-        if (!organization || organization.error || typeof organization.uuid !== 'string' || !organization.uuid ||
-            context.organizationId && context.organizationId !== organization.uuid) return false;
-        const request = { organizationId: organization.uuid, host, api: 'smtp', execute: 'smtp.recipient', recipient: address, from: context.from ?? null };
+        let organizationId;
+        try { organizationId = await server.db.getOrganizationId({ host }); }
+        catch { return false; }
+        if (typeof organizationId !== 'string' || !organizationId ||
+            context.organizationId && context.organizationId !== organizationId) return false;
+        const request = { organizationId, host, api: 'smtp', execute: 'smtp.recipient', recipient: address, from: context.from ?? null };
         const authorized = await server.authorize.request(request);
-        if (authorized !== true || request.organizationId !== organization.uuid || request.host !== host || request.recipient !== address)
+        if (authorized !== true || request.organizationId !== organizationId || request.host !== host || request.recipient !== address)
             return false;
-        return context.organizationId ? true : { organizationId: organization.uuid };
+        return context.organizationId ? true : { organizationId };
     };
     if (!authorizeRecipient && server.authorize?.request) {
         authorizeRecipient = authorizeWithServer;

@@ -1,14 +1,16 @@
 // Application supplies recipient policy and a verified durability boundary.
 // DB execution alone is not evidence of durable persistence.
 export function createStorage(server, { storage, database, array, authorizeRecipient, confirmDurability } = {}) {
-    if (typeof server.db?.getOrganization !== 'function' || typeof server.db?.execute !== 'function') throw new TypeError('CoCreate DB required');
+    if (typeof server.db?.getOrganizationId !== 'function' || typeof server.db?.execute !== 'function') throw new TypeError('CoCreate DB required');
     if (![storage, database, array].every(value => typeof value === 'string' && value.length)) throw new TypeError('Explicit email storage scope required');
     if (typeof authorizeRecipient !== 'function' || typeof confirmDurability !== 'function') throw new TypeError('Recipient policy and durability confirmation required');
     async function resolve(address) {
         const host = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
-        const organization = await server.db.getOrganization({ host });
-        if (!organization || organization.error || typeof organization.uuid !== 'string' || !organization.uuid) throw new Error('Organization resolution failed');
-        return { host, organizationId: organization.uuid };
+        let organizationId;
+        try { organizationId = await server.db.getOrganizationId({ host }); }
+        catch { throw new Error('Organization resolution failed'); }
+        if (typeof organizationId !== 'string' || !organizationId) throw new Error('Organization resolution failed');
+        return { host, organizationId };
     }
     return {
         async authorizeRecipient(address, context) {
